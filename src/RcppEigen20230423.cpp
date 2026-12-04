@@ -1,6 +1,17 @@
 // [[Rcpp::plugins(openmp)]]
 // [[Rcpp::depends(RcppEigen)]]
 #include <RcppEigen.h>
+
+// Eigen >= 3.4.90 (incl. Eigen 5) takes SVD computation options as a template
+// parameter; passing them to the constructor/bdcSvd() at runtime is deprecated.
+// Older Eigen (e.g. 3.4.0) only supports the runtime form.
+#if EIGEN_VERSION_AT_LEAST(3,4,90)
+#define THIN_BDCSVD(Type, name, expr) Eigen::BDCSVD<Type, Eigen::ComputeThinU | Eigen::ComputeThinV> name(expr)
+#define THIN_JACOBISVD(Type, name, expr) Eigen::JacobiSVD<Type, Eigen::ComputeThinU | Eigen::ComputeThinV> name(expr)
+#else
+#define THIN_BDCSVD(Type, name, expr) Eigen::BDCSVD<Type> name(expr, Eigen::ComputeThinU | Eigen::ComputeThinV)
+#define THIN_JACOBISVD(Type, name, expr) Eigen::JacobiSVD<Type> name(expr, Eigen::ComputeThinU | Eigen::ComputeThinV)
+#endif
 #include <iostream>
 #include <random>
 
@@ -68,7 +79,7 @@ SEXP EigenEVD(Eigen::MatrixXf A, int cores = 1){
 // [[Rcpp::export]]
 SEXP EigenBDCSVD(Eigen::MatrixXf X, int cores = 1){
   if(cores!=1) Eigen::setNbThreads(cores);
-  Eigen::BDCSVD<Eigen::MatrixXf> svd(X, Eigen::ComputeThinU | Eigen::ComputeThinV );
+  THIN_BDCSVD(Eigen::MatrixXf, svd, X);
   return Rcpp::List::create(Rcpp::Named("U")=svd.matrixU(),
                             Rcpp::Named("D")=svd.singularValues(),
                             Rcpp::Named("V")=svd.matrixV());}
@@ -76,7 +87,7 @@ SEXP EigenBDCSVD(Eigen::MatrixXf X, int cores = 1){
 // [[Rcpp::export]]
 SEXP EigenJacobiSVD(Eigen::MatrixXd X, int cores = 1){
   if(cores!=1) Eigen::setNbThreads(cores);
-  Eigen::JacobiSVD<Eigen::MatrixXd> svd(X, Eigen::ComputeThinU | Eigen::ComputeThinV );
+  THIN_JACOBISVD(Eigen::MatrixXd, svd, X);
   return Rcpp::List::create(Rcpp::Named("U")=svd.matrixU(),
                             Rcpp::Named("D")=svd.singularValues(),
                             Rcpp::Named("V")=svd.matrixV());}
@@ -1095,7 +1106,7 @@ SEXP mrr_svd(Eigen::MatrixXf Y, Eigen::MatrixXf W){
   
   // Single value decomposition
   Rcpp::Rcout << "SVD of marker scores\n";
-  Eigen::BDCSVD<Eigen::MatrixXf> svd(W, Eigen::ComputeThinU | Eigen::ComputeThinV );
+  THIN_BDCSVD(Eigen::MatrixXf, svd, W);
   Eigen::MatrixXf V = svd.matrixV();
   Eigen::MatrixXf X = svd.matrixU() * svd.singularValues().array().matrix().asDiagonal();
   int p = X.cols();
@@ -1532,7 +1543,7 @@ Eigen::MatrixXd LatentSpaces(Eigen::MatrixXd Y, Eigen::MatrixXd X, Eigen::Matrix
   Eigen::MatrixXd Y2 = GetImputedY(Y,X,BETA);
   Eigen::VectorXd SD = Y2.colwise().squaredNorm().array(); SD = (SD.array()/(n-1)).sqrt();
   for(int i=0; i<k; i++){ Y2.col(i) /= SD(i);};
-  Eigen::BDCSVD<Eigen::MatrixXd> svd(Y2, Eigen::ComputeThinU | Eigen::ComputeThinV );
+  THIN_BDCSVD(Eigen::MatrixXd, svd, Y2);
   Eigen::MatrixXd LS = svd.matrixU() * svd.singularValues().matrix().asDiagonal();
   if(NPC<0) NPC = round(2*sqrt(svd.matrixU().cols()));
   if(NPC==0) NPC += svd.matrixU().cols();
@@ -1583,7 +1594,7 @@ SEXP GSEM(Eigen::MatrixXd Y, Eigen::MatrixXd X, int npc = -1){
   int n0=Y.rows(), p1=X.cols(), k=Y.cols(); Eigen::MatrixXi W(n0,k);
   for(int i=0;i<n0;i++){for(int j=0;j<k;j++){if(std::isnan(Y(i,j))){W(i,j)=0;}else{W(i,j)=1;}}}
   Eigen::MatrixXd BETA = UVBETA(Y,X);
-  Eigen::BDCSVD<Eigen::MatrixXd> svd(X*BETA, Eigen::ComputeThinU | Eigen::ComputeThinV );
+  THIN_BDCSVD(Eigen::MatrixXd, svd, X*BETA);
   if(npc<0) npc = round(2*sqrt(svd.matrixU().cols()));
   if(npc==0) npc += svd.matrixU().cols();
   Eigen::MatrixXd LS = (svd.matrixU() * svd.singularValues().matrix().asDiagonal()).leftCols(npc);
@@ -1756,7 +1767,7 @@ Eigen::MatrixXf XFUVBETA(Eigen::MatrixXf Y, Eigen::MatrixXf X){
 SEXP XSEMF(Eigen::MatrixXf Y, Eigen::MatrixXf X, int npc = 0){
   Eigen::MatrixXf BETA = XFUVBETA(Y,X);
   Eigen::MatrixXf G = X*BETA;
-  Eigen::BDCSVD<Eigen::MatrixXf> svd(G, Eigen::ComputeThinU | Eigen::ComputeThinV );
+  THIN_BDCSVD(Eigen::MatrixXf, svd, G);
   if(npc<0) npc = round(2*sqrt(svd.matrixU().cols()));
   if(npc==0) npc += svd.matrixU().cols();
   Eigen::MatrixXf Z = (svd.matrixU() * svd.singularValues().matrix().asDiagonal()).leftCols(npc);
@@ -1821,7 +1832,7 @@ SEXP ZSEMF(Eigen::MatrixXf Y, Eigen::MatrixXf X, int npc = 0){
   Eigen::MatrixXf BETA = ZFUVBETA(Y,X);
   Eigen::MatrixXf G = X*BETA.bottomRows(X.cols());
   Eigen::VectorXf h2 = BETA.row(0).array();
-  Eigen::BDCSVD<Eigen::MatrixXf> svd(G, Eigen::ComputeThinU | Eigen::ComputeThinV );
+  THIN_BDCSVD(Eigen::MatrixXf, svd, G);
   if(npc<0) npc = round(2*sqrt(svd.matrixU().cols()));
   if(npc==0) npc += svd.matrixU().cols();
   Eigen::MatrixXf Z = (svd.matrixU() * svd.singularValues().matrix().asDiagonal()).leftCols(npc);
@@ -1849,7 +1860,7 @@ SEXP YSEMF(Eigen::MatrixXf Y, Eigen::MatrixXf X, int npc = -1){
   int k = Y.cols(), N = Y.rows();
   Eigen::MatrixXf BETA = ZFUVBETA(Y,X);
   Eigen::MatrixXf G = X*BETA.bottomRows(X.cols());
-  Eigen::BDCSVD<Eigen::MatrixXf> svd(G, Eigen::ComputeThinU | Eigen::ComputeThinV );
+  THIN_BDCSVD(Eigen::MatrixXf, svd, G);
   if(npc<0) npc = round(2*sqrt(svd.matrixU().cols()));
   if(npc==0) npc += svd.matrixU().cols();
   Eigen::MatrixXf Z = (svd.matrixU() * svd.singularValues().matrix().asDiagonal()).leftCols(npc);
@@ -1942,7 +1953,7 @@ Eigen::MatrixXf EigenGauZ( Eigen::MatrixXf Zfndr, Eigen::MatrixXf Zsamp, float p
 Eigen::MatrixXf K2X(Eigen::MatrixXf K, float MinEV = 1e-8, int cores = 1){
   if(cores!=1) Eigen::setNbThreads(cores);
   Eigen::SelfAdjointEigenSolver<Eigen::MatrixXf> es(K);
-  Eigen::BDCSVD<Eigen::MatrixXf> svd(K, Eigen::ComputeThinU | Eigen::ComputeThinV );
+  THIN_BDCSVD(Eigen::MatrixXf, svd, K);
   int NPC = 0; Eigen::VectorXf D = svd.singularValues().array();
   for(int i=0; i< D.size(); i++){ if(D[i]>MinEV) NPC +=1; };
   return svd.matrixU().leftCols(NPC) * svd.singularValues().head(NPC).matrix().asDiagonal();}

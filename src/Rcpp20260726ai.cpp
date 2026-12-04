@@ -358,7 +358,6 @@ SEXP emBL(Eigen::VectorXf y, Eigen::MatrixXf gen, float R2 = 0.5, float alpha = 
   int it = 200;
   float h2 = R2;
   int p = gen.cols();
-  int n = gen.rows();
   Eigen::VectorXf b = Eigen::VectorXf::Zero(p);
   float b0,eM,Half_L2;
   float mu = y.mean();
